@@ -8,6 +8,8 @@ import { NationalityField, PhoneField, TermsCheckbox } from "@/components/bookin
 import { PromoCodeField } from "@/components/bookings/promo-code-field";
 import { createNodeInquiry, searchDestinationOptions, type DestinationOption } from "@/lib/bookings/actions";
 import type { BookingSource } from "@/lib/bookings/copy";
+import { getAttribution } from "@/lib/analytics/attribution";
+import { trackBookingRequest } from "@/lib/analytics/gtag";
 
 const WHATSAPP_NUMBER = "9607794332";
 
@@ -202,6 +204,7 @@ export function NodeInquiryForm({
             destinationLabel: destination?.label ?? null,
             specialRequests: String(data.get("specialRequests") ?? "") || null,
             promoCode: promoCode.trim() || null,
+            attribution: getAttribution(),
             honeypot: String(data.get("website") ?? ""),
           });
 
@@ -210,6 +213,7 @@ export function NodeInquiryForm({
             return;
           }
           if (result.bookingReference) {
+            trackBookingRequest({ route: productTitle, value: null, currency: "USD", source: "inquiry" });
             setSubmitted({ reference: result.bookingReference, customerName, preferredDate, adults, children, numberOfDays, nights, rooms, mealPlan, roomType });
           }
         });

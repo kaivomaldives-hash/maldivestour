@@ -2,6 +2,7 @@ import "server-only";
 
 import { createClient } from "@/lib/supabase/server";
 import type { BookingStatus } from "@/lib/admin/booking-status";
+import { describeChannel } from "@/lib/analytics/channel";
 
 /**
  * Admin-only booking reads. Governed by the existing `bookings_staff_read`
@@ -32,6 +33,8 @@ export interface AdminBookingListItem {
   customerEmail: string;
   status: BookingStatus;
   source: string | null;
+  /** Where the visitor came from, e.g. "Google search" (describeChannel). */
+  channel: string | null;
   travelDate: string | null;
   adults: number;
   children: number;
@@ -88,6 +91,15 @@ export interface AdminBookingDetail extends AdminBookingListItem {
   confirmationEmailSentAt: string | null;
   updatedAt: string;
   termsAcceptedAt: string | null;
+  /** First-touch source of the visitor who made this booking (null for
+   * older bookings, or when their browser blocked storage). */
+  sourceReferrer: string | null;
+  sourceLandingPage: string | null;
+  utmSource: string | null;
+  utmMedium: string | null;
+  utmCampaign: string | null;
+  gclid: string | null;
+  sourceFirstSeenAt: string | null;
   transferOutboundBoatName: string | null;
   transferOutboundBoatSize: string | null;
   transferOutboundBoatContact: string | null;
@@ -153,6 +165,13 @@ interface BookingRow {
   terms_accepted_at: string | null;
   created_at: string;
   updated_at: string;
+  source_referrer: string | null;
+  source_landing_page: string | null;
+  utm_source: string | null;
+  utm_medium: string | null;
+  utm_campaign: string | null;
+  gclid: string | null;
+  source_first_seen_at: string | null;
   transfer_outbound_boat_name: string | null;
   transfer_outbound_boat_size: string | null;
   transfer_outbound_boat_contact: string | null;
@@ -237,6 +256,13 @@ function toListItem(row: BookingRow, titles: Map<string, string>): AdminBookingL
     customerEmail: row.customer_email,
     status: row.status,
     source: row.source,
+    channel: describeChannel({
+      referrer: row.source_referrer ?? null,
+      utmSource: row.utm_source ?? null,
+      utmMedium: row.utm_medium ?? null,
+      gclid: row.gclid ?? null,
+      landingPage: row.source_landing_page ?? null,
+    }),
     travelDate: row.travel_date,
     adults: row.adults,
     children: row.children,
@@ -325,6 +351,13 @@ export async function getBookingByIdAdmin(id: string): Promise<AdminBookingDetai
     confirmationEmailSentAt: row.confirmation_email_sent_at,
     termsAcceptedAt: row.terms_accepted_at,
     updatedAt: row.updated_at,
+    sourceReferrer: row.source_referrer ?? null,
+    sourceLandingPage: row.source_landing_page ?? null,
+    utmSource: row.utm_source ?? null,
+    utmMedium: row.utm_medium ?? null,
+    utmCampaign: row.utm_campaign ?? null,
+    gclid: row.gclid ?? null,
+    sourceFirstSeenAt: row.source_first_seen_at ?? null,
     transferOutboundBoatName: row.transfer_outbound_boat_name,
     transferOutboundBoatSize: row.transfer_outbound_boat_size,
     transferOutboundBoatContact: row.transfer_outbound_boat_contact,

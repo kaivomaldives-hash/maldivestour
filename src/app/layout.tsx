@@ -2,6 +2,8 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { Analytics } from "@vercel/analytics/next";
 import { SpeedInsights } from "@vercel/speed-insights/next";
+
+import { SiteAnalytics } from "@/components/analytics/site-analytics";
 import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
@@ -98,6 +100,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <MobileBottomNav />
           </EntityLocaleLinksProvider>
         </CurrencyProvider>
+        {/* First-touch booking source + GA4/Google Ads (only when their IDs are set). */}
+        <SiteAnalytics />
         {/* Vercel-only (paid add-ons); off the VPS their scripts would just 404. */}
         {process.env.VERCEL && (
           <>

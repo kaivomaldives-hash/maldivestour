@@ -107,7 +107,7 @@ export default async function AdminBookingsPage({ searchParams }: { searchParams
       ) : (
         <div className="mt-6 overflow-x-auto rounded-2xl border border-neutral-200 bg-white">
           <table className="w-full min-w-[900px] text-left text-sm">
-            <AdminTableHead columns={["Reference", "Product", "Customer", "Travel date", "Guests", "Status", "Submitted"]} />
+            <AdminTableHead columns={["Reference", "Product", "Customer", "Travel date", "Guests", "Status", "Came from", "Submitted"]} />
             <tbody className="divide-y divide-neutral-100">
               {results.items.map((b) => (
                 <tr key={b.id} className="hover:bg-neutral-50">
@@ -128,6 +128,7 @@ export default async function AdminBookingsPage({ searchParams }: { searchParams
                   <td className="px-4 py-3">
                     <Badge tone={STATUS_TONE[b.status] ?? "neutral"}>{b.status}</Badge>
                   </td>
+                  <td className="px-4 py-3 text-neutral-700">{b.channel ?? "—"}</td>
                   <td className="px-4 py-3 text-neutral-500">{new Date(b.createdAt).toLocaleDateString()}</td>
                 </tr>
               ))}

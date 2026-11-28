@@ -79,6 +79,24 @@ export default async function AdminBookingDetailPage({ params }: { params: Promi
           </section>
 
           <section className="rounded-2xl border border-neutral-200 bg-white p-4">
+            <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">Where this booking came from</h2>
+            {booking.channel ? (
+              <dl className="mt-3 grid grid-cols-2 gap-4">
+                <Field label="Channel" value={booking.channel} />
+                <Field label="First visit" value={booking.sourceFirstSeenAt ? new Date(booking.sourceFirstSeenAt).toLocaleString() : null} />
+                <Field label="Came from page" value={booking.sourceReferrer} />
+                <Field label="First page on our site" value={booking.sourceLandingPage} />
+                <Field label="utm_source" value={booking.utmSource} />
+                <Field label="utm_medium" value={booking.utmMedium} />
+                <Field label="utm_campaign" value={booking.utmCampaign} />
+                <Field label="Google Ads click (gclid)" value={booking.gclid} />
+              </dl>
+            ) : (
+              <p className="mt-2 text-sm text-neutral-500">Not recorded (older booking, or the visitor&rsquo;s browser blocked it).</p>
+            )}
+          </section>
+
+          <section className="rounded-2xl border border-neutral-200 bg-white p-4">
             <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">Pricing &amp; notifications</h2>
             <dl className="mt-3 grid grid-cols-2 gap-4">
               <Field label="Estimated price" value={booking.estimatedPrice != null ? `${booking.currency} ${booking.estimatedPrice}` : null} />

@@ -3,7 +3,9 @@
 import { searchAccommodations } from "@/lib/accommodations/repository";
 import type { BookingSource } from "@/lib/bookings/copy";
 import { sendBookingNotifications } from "@/lib/bookings/notifications";
+import { saveBookingAttribution } from "@/lib/bookings/attribution";
 import { calculateTransferEstimate, privateBoatPrice } from "@/lib/bookings/transfer-price";
+import type { BookingAttribution } from "@/lib/analytics/attribution";
 import { searchLocations } from "@/lib/locations/repository";
 import { createClient } from "@/lib/supabase/server";
 
@@ -96,6 +98,8 @@ export interface TransferBookingInquiryInput {
   promoCode?: string | null;
   /** The customer picked the private-boat option of this service. */
   privateBoat?: boolean;
+  /** Visitor's first-touch source (src/lib/analytics/attribution.ts). */
+  attribution?: Partial<BookingAttribution> | null;
   /** Hidden honeypot field — must always be empty for a real submission. */
   honeypot?: string;
 }
@@ -206,6 +210,8 @@ export async function createTransferBookingInquiry(
   if (error || !data) {
     return { ok: false, error: friendlyRpcError(error?.message) };
   }
+
+  await saveBookingAttribution(data.id, input.attribution);
 
   await sendBookingNotifications({
     bookingId: data.id,
@@ -328,6 +334,8 @@ export interface NodeInquiryInput {
   specialRequests: string | null;
   /** Same affiliate promo-code field as TransferBookingInquiryInput. */
   promoCode?: string | null;
+  /** Visitor's first-touch source (src/lib/analytics/attribution.ts). */
+  attribution?: Partial<BookingAttribution> | null;
   /** Hidden honeypot field — must always be empty for a real submission. */
   honeypot?: string;
 }
@@ -393,6 +401,8 @@ export async function createNodeInquiry(input: NodeInquiryInput): Promise<Transf
   if (error || !data) {
     return { ok: false, error: friendlyRpcError(error?.message) };
   }
+
+  await saveBookingAttribution(data.id, input.attribution);
 
   await sendBookingNotifications({
     bookingId: data.id,

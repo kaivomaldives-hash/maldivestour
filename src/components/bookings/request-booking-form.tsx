@@ -7,6 +7,8 @@ import { combinePhone } from "@/components/bookings/combine-phone";
 import { NationalityField, PhoneField, TermsCheckbox } from "@/components/bookings/customer-fields";
 import { PromoCodeField } from "@/components/bookings/promo-code-field";
 import { createTransferBookingInquiry } from "@/lib/bookings/actions";
+import { getAttribution } from "@/lib/analytics/attribution";
+import { trackBookingRequest } from "@/lib/analytics/gtag";
 import { calculateTransferEstimate } from "@/lib/bookings/transfer-price";
 
 const WHATSAPP_NUMBER = "9607794332";
@@ -156,6 +158,7 @@ export function RequestBookingForm({
             currency,
             promoCode: promoCode.trim() || null,
             privateBoat: perBoat,
+            attribution: getAttribution(),
             honeypot: String(data.get("website") ?? ""),
           });
 
@@ -164,6 +167,7 @@ export function RequestBookingForm({
             return;
           }
           if (result.bookingReference) {
+            trackBookingRequest({ route: `${originTitle} to ${destinationTitle}`, value: estimate.total, currency, source: "transfer" });
             setSubmitted({ reference: result.bookingReference, customerName, travelDate, adults, children });
           }
         });

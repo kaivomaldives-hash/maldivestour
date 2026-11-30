@@ -11,6 +11,7 @@ export type EmailTemplateKey =
   | "booking_confirmed"
   | "transfer_confirmed"
   | "booking_thank_you"
+  | "transfer_reminder"
   | "holiday_confirmed"
   | "auth_confirmation"
   | "auth_recovery"
@@ -183,6 +184,54 @@ https://maldivestour.guide/`,
     sampleBlocks: {
       review_buttons: `<p>${buttonHtml("https://maldivestour.guide/", "Review your trip on our website")}${buttonHtml("https://g.page/r/CXFuVWSvn2TTEAE/review", "Leave a Google review", "#1a73e8")}</p>`,
       social_icons: `<p>(social media icons)</p>`,
+    },
+  },
+  {
+    key: "transfer_reminder",
+    name: "Transfer reminder (day before)",
+    description: "Sent automatically to the guest the day before a confirmed transfer (website bookings only). Reminds them to bring USD cash.",
+    group: "Bookings",
+    defaultSubject: "Reminder: your transfer tomorrow — {{reference}}",
+    defaultBody: `Dear {{first_name}},
+
+This is a friendly reminder of your speedboat transfer tomorrow.
+
+{{trip_details}}
+
+## Payment
+**Please bring US dollars (USD) in cash, or pay in crypto (USDT).** We do not accept card payments on the boat. There is no ATM and no US dollar cash withdrawal at Velana International Airport, so please bring enough USD cash with you.
+
+{{payment}}
+
+## How to find us?
+**Meeting point 1:** Our guide will wait for you at the arrival gate with our signboard (Maldives Tour Guide). If you cannot find our guide, please go to meeting point 2.
+**Meeting point 2:** The Airport Help desk on the left of the arrival exit. You can make a free call to us from the desk (+960 779 4332).
+**Meeting point 3:** Airport Counter C8.
+
+> **Note:** Speedboat transfers depend on the weather. We will not run a scheduled transfer if a weather alert is issued for that time; we will contact you if anything changes.
+
+If your flight or timings change, please let us know on WhatsApp +960 779 4332 as soon as possible.
+
+${CONTACT}
+
+Thank you, and we wish you a safe journey.
+Reservation Team, Maldives Tour Guide
+
+> +960 779 4332
+contact@maldivestour.guide
+https://maldivestour.guide/`,
+    placeholders: [
+      { name: "first_name", description: "Customer's first name" },
+      { name: "customer_name", description: "Customer's full name" },
+      { name: "reference", description: "Booking reference" },
+      { name: "route", description: "e.g. Velana International Airport to Club Med Kani Maldives" },
+      { name: "trip_details", description: "Route, date and time, flight and boat for this trip", block: true },
+      { name: "payment", description: "Total amount with the cash / USDT payment note", block: true },
+    ],
+    sample: { first_name: "Anna", customer_name: "Anna Smith", reference: "MTG-2026-000123", route: "Velana International Airport to Club Med Kani Maldives" },
+    sampleBlocks: {
+      trip_details: `<p><strong>Velana International Airport to Club Med Kani Maldives</strong><br/><strong>Date and Time:</strong> 20/12/26 at 14:30<br/><strong>Flight:</strong> EK652<br/><strong>Boat Name:</strong> Blue Marlin<br/><strong>Boat contact number:</strong> +960 777 0000</p>`,
+      payment: `<p><strong>Your total amount is USD 440, payable in cash (USD) or crypto (USDT). We do not accept card payments on boats.</strong></p>`,
     },
   },
   {

@@ -294,6 +294,57 @@ copying back by hand.
 - **Remove the old migration workflow** (`.github/workflows/supabase-deploy.yml`)
   once the cloud project is gone.
 
+## Trip reminders (confirmed MTG transfers)
+
+Every 5 minutes the server checks for confirmed transfers today and tomorrow,
+from two places: website bookings with status **confirmed**, and rows of the
+team sheet "Male Atoll Activities" (Sheet1) with **Confirm** in column H.
+Rows for MST or another company (column A) are left out.
+
+- Team Telegram group: the day before (from 09:00), 2 hours before and
+  1 hour before the trip. Maldives time.
+- Guest email the day before (from 09:00), website bookings only, with the
+  USD cash / USDT reminder. Wording: Admin → Email Templates → "Transfer
+  reminder". Off until `TRIP_REMINDER_GUEST_EMAILS=on`.
+
+Each reminder goes out once (the `trip_reminders` table remembers it).
+
+**1. Telegram group.** In Telegram, create a group (e.g. "MTG Transfers"),
+add the team, then add the booking bot (the one in `TELEGRAM_BOT_TOKEN`).
+Send any message in the group, e.g. "hello bot". Then on the server:
+
+```bash
+bash deploy/scripts/trip-reminders.sh --chats
+```
+
+Copy the group's `id` (starts with `-100`) into `TELEGRAM_TRANSFER_CHAT_ID`
+in `deploy/.env`. If the list is empty: in BotFather, `/setprivacy` → your
+bot → Disable, then send another message in the group.
+
+**2. Google Sheet access.** In Google Cloud Console: create a project, turn
+on the **Google Sheets API**, create a **service account**, and add a JSON
+key. Put its `client_email` into `GOOGLE_SERVICE_ACCOUNT_EMAIL` and its
+`private_key` into `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY`. Share the sheet with
+that email address as **Viewer**.
+
+**3. Turn it on.** Fill in `CRON_SECRET` (`openssl rand -hex 32`), restart the
+website so it reads the new settings, check, then install the timer:
+
+```bash
+docker compose -f deploy/docker-compose.yml --env-file deploy/.env up -d app
+```
+
+```bash
+bash deploy/scripts/trip-reminders.sh --dry
+```
+
+```bash
+bash deploy/scripts/trip-reminders.sh --install-cron
+```
+
+`--dry` shows what is due right now without sending. Log:
+`~/logs/trip-reminders.log`.
+
 ## Everyday maintenance
 
 | Task | Command (as `mtg`, in `~/maldivestour`) |

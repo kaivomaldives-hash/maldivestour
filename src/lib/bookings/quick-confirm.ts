@@ -2,6 +2,7 @@ import "server-only";
 
 import { sendBookingConfirmedEmail, type TransferBoatDetails } from "@/lib/bookings/notifications";
 import { escapeHtml } from "@/lib/notifications/email";
+import { addTripSheetRows, isSheetConfigured } from "@/lib/reminders/google-sheet";
 import { getSiteUrl } from "@/lib/seo/site";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -276,6 +277,67 @@ function boatOf(b: BookingRow, prefix: "outbound" | "return"): TransferBoatDetai
   };
 }
 
+/** d/m/yy without leading zeros, as the team types dates in the sheet. */
+function sheetDate(iso: string): string {
+  const [y, m, d] = iso.split("-");
+  return `${Number(d)}/${Number(m)}/${y.slice(2)}`;
+}
+
+/**
+ * The confirmed booking as team-sheet rows (A–U): the arrival, and the
+ * return as a second row for a round trip. Column H is "Confirm", so the
+ * trip reminders pick them up, and the booking reference in P/U stops the
+ * same trip from being reminded twice (website booking + sheet row).
+ */
+export function quickConfirmSheetRows(b: LoadedBooking, outbound: TransferBoatDetails, back: TransferBoatDetails | null): string[][] {
+  const total = b.quoted_price ?? b.estimated_price;
+  const amount = total != null ? `${b.currency} ${total}${b.return_date ? " return" : ""}` : "";
+  const pax = [`${b.adults} adult${b.adults === 1 ? "" : "s"}`, b.children ? `${b.children} child${b.children === 1 ? "" : "ren"}` : "", b.infants ? `${b.infants} infant${b.infants === 1 ? "" : "s"}` : ""]
+    .filter(Boolean)
+    .join(" + ");
+  const phone = b.customer_whatsapp || b.customer_phone || "";
+  const firstName = b.customer_name.trim().split(/\s+/)[0] ?? "";
+  const contact = [phone, firstName].filter(Boolean).join(" ");
+  // The team writes "Airport" for Velana International Airport.
+  const place = (title: string | null) => (title && /velana|airport/i.test(title) ? "Airport" : (title ?? ""));
+  const from = place(b.originTitle);
+  const to = place(b.destinationTitle);
+  const row = (date: string, time: string | null, a: string, z: string, flight: string, boat: TransferBoatDetails, remarks: string, amt: string) => [
+    "MTG",
+    sheetDate(date),
+    hhmm(time) ?? "",
+    a,
+    z,
+    "",
+    flight,
+    "Confirm",
+    "",
+    "",
+    boat.boatName ?? "",
+    contact,
+    "",
+    "",
+    "",
+    remarks,
+    b.customer_name,
+    b.customer_email,
+    pax,
+    amt,
+    b.booking_reference,
+  ];
+  const notes = b.special_requests ? `, ${b.special_requests}` : "";
+  const rows: string[][] = [];
+  if (b.travel_date) {
+    rows.push(row(b.travel_date, b.travel_time, from, to, b.flight_number ?? "", outbound, `${b.booking_reference}, ${pax}, ${amount || "price to confirm"}, website booking${notes}`, amount));
+  }
+  if (b.return_date) {
+    rows.push(
+      row(b.return_date, b.return_time, to, from, "", back ?? outbound, `${b.booking_reference}, return of ${b.travel_date ? sheetDate(b.travel_date) : "arrival"}`, "Included in round trip"),
+    );
+  }
+  return rows;
+}
+
 export async function handleQuickConfirmTap(query: CallbackQuery): Promise<void> {
   const answer = (text: string) => telegram("answerCallbackQuery", { callback_query_id: query.id, text, show_alert: text.length > 60 });
   const match = query.data?.match(/^qc:send:([0-9a-f-]{36})$/);
@@ -354,12 +416,26 @@ export async function handleQuickConfirmTap(query: CallbackQuery): Promise<void>
   await admin.from("quick_confirm_cards").update({ status: "sent", sent_at: nowIso, sent_by: who, error: null } as unknown as never).eq("booking_id", bookingId);
   await answer("Confirmation sent ✅");
 
+  // Record the trip in the team sheet (owner's request, 1 Dec 2026).
+  let sheetLine: string;
+  if (!isSheetConfigured()) {
+    sheetLine = "⚠️ Not added to the team sheet: the sheet is not connected.";
+  } else {
+    try {
+      const rows = quickConfirmSheetRows(b, outbound, back);
+      const firstRow = await addTripSheetRows(rows);
+      sheetLine = `📄 Added to the team sheet (row ${firstRow}${rows.length > 1 ? `–${firstRow + rows.length - 1}` : ""})`;
+    } catch (err) {
+      sheetLine = `⚠️ Not added to the team sheet: ${err instanceof Error ? err.message : String(err)}. Please add it by hand.`;
+    }
+  }
+
   if (query.message) {
     const at = new Date(Date.now() + 5 * 60 * 60 * 1000).toISOString().slice(11, 16);
     await telegram("editMessageText", {
       chat_id: query.message.chat.id,
       message_id: query.message.message_id,
-      text: `${quickConfirmCardText(b, outbound)}\n\n✅ <b>Confirmation sent</b> by ${escapeHtml(who)} at ${at} (Maldives time)`,
+      text: `${quickConfirmCardText(b, outbound)}\n\n✅ <b>Confirmation sent</b> by ${escapeHtml(who)} at ${at} (Maldives time)\n${escapeHtml(sheetLine)}`,
       parse_mode: "HTML",
       disable_web_page_preview: true,
     });

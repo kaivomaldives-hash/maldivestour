@@ -52,6 +52,8 @@ export interface Trip {
   to: string;
   guestName: string | null;
   guestCount: string | null;
+  /** What to collect / payment status, for the team. */
+  payment: string | null;
   flight: string | null;
   boat: string | null;
   boatContact: string | null;
@@ -237,6 +239,7 @@ async function loadBookingTrips(admin: ReturnType<typeof createAdminClient>, dat
       reference: r.booking_reference,
       guestName: r.customer_name,
       guestCount: guestCountText(r.adults, r.children, r.infants),
+      payment: total != null ? `${r.currency ?? "USD"} ${total}${roundTrip ? " (round trip)" : ""}, cash USD or USDT` : null,
       contact,
       notes: r.special_requests,
       guestEmail: r.customer_email || null,
@@ -302,6 +305,12 @@ export function sheetRowToTrip(row: string[], dates: string[], bookingRefs: stri
   const count = `${remarks ?? ""} ${flight ?? ""}`.match(/(\d+)\s*(pax|adults?|people|persons?|guests?)\b/i);
   // A name written after the phone number in column L, e.g. "33 758795635 Triki".
   const nameInContact = contact?.replace(/[+\d()\-.·\s]+/g, " ").trim();
+  const remarkParts = (remarks ?? "").split(/[,;]/).map((p) => p.trim()).filter(Boolean);
+  // A name in the remarks, e.g. "Guilherme Ramos x4".
+  const nameInRemarks = remarkParts.map((p) => p.match(/^([A-Za-zÀ-ÿ'.-]+(?: [A-Za-zÀ-ÿ'.-]+)+)\s*x\s*\d+$/)?.[1]).find(Boolean);
+  // Payment: column I, plus remarks such as "330 cash", "PAID", "260 return".
+  const paymentParts = [cell(row, 8), ...remarkParts.filter((p) => !/^MST-/i.test(p) && /\b(paid|cash|usdt|usd|eur)\b|\$|\b\d+\s*(return|one way)\b|\b\d{2,5}\b(?!\s*(pax|adults?|kids?|child|children|infants?)\b)/i.test(p))];
+  const payment = [...new Set(paymentParts.filter(Boolean))].join(", ") || null;
 
   return {
     source: "sheet",
@@ -312,8 +321,9 @@ export function sheetRowToTrip(row: string[], dates: string[], bookingRefs: stri
     time,
     from: from || "—",
     to: to || "—",
-    guestName: nameInContact && /[a-z]/i.test(nameInContact) ? nameInContact : null,
-    guestCount: count ? `${count[1]} ${count[2].toLowerCase()}` : null,
+    guestName: (nameInContact && /[a-z]/i.test(nameInContact) ? nameInContact : null) ?? nameInRemarks ?? null,
+    guestCount: remarkParts.find((p) => /\d+\s*(adults?|pax|kids?|child|children|people|persons?|guests?)\b/i.test(p)) ?? (count ? `${count[1]} ${count[2].toLowerCase()}` : null),
+    payment,
     flight,
     boat: cell(row, 10) || null,
     boatContact: null,
@@ -345,6 +355,7 @@ export function teamMessage(kind: Exclude<ReminderKind, "guest_day_before">, tri
     line("To", trip.to),
     line("Guest", trip.guestName),
     line("Guests", trip.guestCount),
+    line("Payment", trip.payment),
     line("Flight", trip.flight),
     line("Boat", [trip.boat, trip.boatContact].filter(Boolean).join(", ") || null),
     line("Contact", trip.contact),
@@ -405,7 +416,12 @@ async function deliver(admin: ReturnType<typeof createAdminClient>, kind: Remind
   if (kind !== "guest_day_before") return sendTelegram(teamChatId, teamMessage(kind, trip));
 
   const email = await guestEmail(trip);
-  const result = await sendResendEmail(trip.guestEmail!, email.subject, email.html);
+  // A copy goes to the team inbox (TRIP_REMINDER_CC_EMAIL, comma-separated).
+  const cc = (process.env.TRIP_REMINDER_CC_EMAIL ?? "")
+    .split(",")
+    .map((e) => e.trim())
+    .filter((e) => e && e.toLowerCase() !== trip.guestEmail!.toLowerCase());
+  const result = await sendResendEmail(trip.guestEmail!, email.subject, email.html, { cc });
   if (trip.bookingId) {
     const nowIso = new Date().toISOString();
     const { error } = await admin.from("booking_notifications").insert({

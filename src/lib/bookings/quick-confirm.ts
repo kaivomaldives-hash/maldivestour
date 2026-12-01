@@ -423,8 +423,8 @@ export async function handleQuickConfirmTap(query: CallbackQuery): Promise<void>
   } else {
     try {
       const rows = quickConfirmSheetRows(b, outbound, back);
-      const firstRow = await addTripSheetRows(rows);
-      sheetLine = `📄 Added to the team sheet (row ${firstRow}${rows.length > 1 ? `–${firstRow + rows.length - 1}` : ""})`;
+      const rowNumbers = await addTripSheetRows(rows);
+      sheetLine = `📄 Added to the team sheet in date order (row${rowNumbers.length > 1 ? "s" : ""} ${rowNumbers.join(" and ")})`;
     } catch (err) {
       sheetLine = `⚠️ Not added to the team sheet: ${err instanceof Error ? err.message : String(err)}. Please add it by hand.`;
     }

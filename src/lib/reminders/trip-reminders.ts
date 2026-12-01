@@ -62,6 +62,11 @@ export interface Trip {
   boat: string | null;
   boatContact: string | null;
   contact: string | null;
+  /** Shown to the team only (sheet rows never get guest emails). */
+  email: string | null;
+  phone: string | null;
+  /** The other half of a round trip, e.g. { label: "Return", text: "06/12/26 08:00, Anantara Dhigu → Airport" }. */
+  otherLeg: { label: "Return" | "Arrival"; text: string } | null;
   notes: string | null;
   guestEmail: string | null;
   guestFirstName: string | null;
@@ -246,6 +251,8 @@ async function loadBookingTrips(admin: ReturnType<typeof createAdminClient>, dat
       guestCount: guestCountText(r.adults, r.children, r.infants),
       payment: total != null ? `${r.currency ?? "USD"} ${total}${roundTrip ? " (round trip)" : ""}, cash USD or USDT` : null,
       contact,
+      email: r.customer_email || null,
+      phone: [r.customer_whatsapp, r.customer_phone && r.customer_phone !== r.customer_whatsapp ? r.customer_phone : null].filter(Boolean).join(", ") || null,
       notes: r.special_requests,
       guestEmail: r.customer_email || null,
       guestFirstName: r.customer_name.trim().split(/\s+/)[0] || r.customer_name,
@@ -262,6 +269,9 @@ async function loadBookingTrips(admin: ReturnType<typeof createAdminClient>, dat
         flight: r.flight_number,
         boat: r.transfer_outbound_boat_name,
         boatContact: r.transfer_outbound_boat_contact,
+        otherLeg: r.return_date
+          ? { label: "Return", text: `${shortDate(r.return_date)}${r.return_time ? ` ${hhmm(r.return_time)}` : ""}, ${destination} → ${origin}` }
+          : null,
       });
     }
     if (r.return_date) {
@@ -275,6 +285,9 @@ async function loadBookingTrips(admin: ReturnType<typeof createAdminClient>, dat
         flight: null,
         boat: r.transfer_return_boat_name ?? r.transfer_outbound_boat_name,
         boatContact: r.transfer_return_boat_contact ?? r.transfer_outbound_boat_contact,
+        otherLeg: r.travel_date
+          ? { label: "Arrival", text: `${shortDate(r.travel_date)}${r.travel_time ? ` ${hhmm(r.travel_time)}` : ""}, ${origin} → ${destination}` }
+          : null,
       });
     }
   }
@@ -286,6 +299,62 @@ async function loadBookingTrips(admin: ReturnType<typeof createAdminClient>, dat
 /* ------------------------------------------------------------------ */
 
 const cell = (row: string[], index: number) => (row[index] ?? "").replace(/\s+/g, " ").trim();
+
+function contactEmail(contact: string | null): string | null {
+  return contact?.match(/[^\s()<>,;]+@[^\s()<>,;]+\.[a-z]{2,}/i)?.[0] ?? null;
+}
+
+/** The phone number in column L, e.g. "971 55 494 0873" from "971 55 494 0873 Benjamin". */
+function contactPhone(contact: string | null): string | null {
+  const m = contact?.replace(/\S+@\S+/g, " ").match(/\+?\d[\d\s\-()]{5,}\d/);
+  return m ? m[0].trim() : null;
+}
+
+/** Who a sheet row is for: the phone digits, else the first word of the name. */
+function contactKey(contact: string): string | null {
+  const digits = (contactPhone(contact) ?? "").replace(/\D/g, "");
+  if (digits.length >= 7) return digits;
+  const word = contact.replace(/\S+@\S+/g, " ").match(/[A-Za-zÀ-ÿ]{3,}/)?.[0];
+  return word ? word.toLowerCase() : null;
+}
+
+const placeKey = (place: string) => place.toLowerCase().replace(/[^a-z0-9]/g, "");
+function samePlace(a: string, b: string): boolean {
+  const x = placeKey(a);
+  const y = placeKey(b);
+  if (!x || !y) return false;
+  return x === y || x.includes(y) || y.includes(x) || (x.length >= 6 && y.length >= 6 && x.slice(0, 6) === y.slice(0, 6));
+}
+
+/**
+ * The other half of a round trip in the sheet: a row for the same guest
+ * (same phone, or same name) going the opposite way, the nearest one
+ * within 60 days after (the return) or before (the arrival).
+ */
+export function findSheetOtherLeg(trip: Trip, rows: string[][]): Trip["otherLeg"] {
+  const key = trip.contact ? contactKey(trip.contact) : null;
+  if (!key) return null;
+  const tripDay = new Date(`${trip.date}T00:00:00Z`).getTime();
+  let best: { gap: number; label: "Return" | "Arrival"; text: string } | null = null;
+  for (const row of rows) {
+    const date = parseSheetDate(cell(row, 1));
+    const from = cell(row, 3);
+    const to = cell(row, 4);
+    const contact = cell(row, 11);
+    if (!date || !contact || contactKey(contact) !== key) continue;
+    if (!samePlace(from, trip.to) || !samePlace(to, trip.from)) continue;
+    const gapDays = (new Date(`${date}T00:00:00Z`).getTime() - tripDay) / 86_400_000;
+    if (gapDays === 0 || Math.abs(gapDays) > 60) continue;
+    const time = parseSheetTime(cell(row, 2));
+    const candidate = {
+      gap: Math.abs(gapDays),
+      label: gapDays > 0 ? ("Return" as const) : ("Arrival" as const),
+      text: `${shortDate(date)}${time ? ` ${time}` : ""}, ${from} → ${to}`,
+    };
+    if (!best || candidate.gap < best.gap) best = candidate;
+  }
+  return best ? { label: best.label, text: best.text } : null;
+}
 
 /** Sheet1 columns: A company, B date, C time, D from, E to, G flight note,
  * H status, K boat, L contact, P remarks. */
@@ -342,6 +411,9 @@ export function sheetRowToTrip(row: string[], dates: string[], bookingRefs: stri
     boat: cell(row, 10) || null,
     boatContact: null,
     contact,
+    email: contactEmail(contact),
+    phone: contactPhone(contact),
+    otherLeg: null,
     notes: remarks,
     guestEmail: null,
     guestFirstName: null,
@@ -363,16 +435,18 @@ export function teamMessage(kind: Exclude<ReminderKind, "guest_day_before">, tri
   const line = (label: string, value: string | null) => `<b>${label}:</b> ${escapeHtml(value || "—")}`;
   return [
     `<b>${trip.brand} · ${TEAM_HEADINGS[kind]}</b>`,
+    line("Name", trip.guestName),
+    line("Email", trip.email),
+    line("Number", trip.phone ?? (trip.contact && !trip.email ? trip.contact : null)),
+    line("Pax", trip.guestCount),
     line("Date", shortDate(trip.date)),
     line("Time", trip.time ?? "not set"),
     line("From", trip.from),
     line("To", trip.to),
-    line("Guest", trip.guestName),
-    line("Guests", trip.guestCount),
-    line("Payment", trip.payment),
     line("Flight", trip.flight),
+    line("Amount", trip.payment),
+    trip.otherLeg ? line(trip.otherLeg.label === "Return" ? "Return trip" : "Arrival trip", trip.otherLeg.text) : "",
     line("Boat", [trip.boat, trip.boatContact].filter(Boolean).join(", ") || null),
-    line("Contact", trip.contact),
     trip.reference ? line("Ref", trip.reference) : "",
     trip.notes ? line("Notes", trip.notes) : "",
     trip.source === "sheet" ? `<i>${trip.brand} · from the team sheet</i>` : "<i>MTG · website booking</i>",
@@ -486,6 +560,7 @@ export async function runTripReminders(options: { now?: Date; dryRun?: boolean }
         const trip = sheetRowToTrip(row, dates, bookingRefs);
         if (trip && !seen.has(trip.key)) {
           seen.add(trip.key);
+          trip.otherLeg = findSheetOtherLeg(trip, rows);
           sheetTrips.push(trip);
         }
       }

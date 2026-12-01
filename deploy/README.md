@@ -345,6 +345,28 @@ bash deploy/scripts/trip-reminders.sh --install-cron
 `--dry` shows what is due right now without sending. Log:
 `~/logs/trip-reminders.log`.
 
+## One-tap booking confirmation
+
+When a new transfer booking comes in on maldivestour.guide, the bot posts
+the ready confirmation (route, date, guests, price, the standard boat and
+captain) to the booking chat (`TELEGRAM_CHAT_ID`) with a **Send
+confirmation** button. Tapping it sets the booking to confirmed and sends the
+usual confirmation email, with a copy to `BOOKING_EMAIL_CC`. Nothing goes to
+the customer without the tap. If nobody taps within 10 minutes, the bot
+reminds once. To use a different boat or price, use the admin link on the
+card instead.
+
+Turn it on: fill in the `QUICK_CONFIRM`, `TELEGRAM_WEBHOOK_SECRET`,
+`BOOKING_EMAIL_CC` and `DEFAULT_*` settings in `deploy/.env`, restart the
+website, then tell Telegram where to send button taps:
+
+```bash
+T=$(grep -E '^TELEGRAM_BOT_TOKEN=' deploy/.env | cut -d= -f2-); S=$(grep -E '^TELEGRAM_WEBHOOK_SECRET=' deploy/.env | cut -d= -f2-); curl -s "https://api.telegram.org/bot$T/setWebhook" --data-urlencode "url=https://maldivestour.guide/api/telegram/mtg-bot/" --data-urlencode "secret_token=$S" --data-urlencode 'allowed_updates=["callback_query"]'
+```
+
+After this, `trip-reminders.sh --chats` no longer works (Telegram hands
+updates to the website instead).
+
 ## Everyday maintenance
 
 | Task | Command (as `mtg`, in `~/maldivestour`) |

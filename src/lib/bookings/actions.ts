@@ -3,6 +3,7 @@
 import { searchAccommodations } from "@/lib/accommodations/repository";
 import type { BookingSource } from "@/lib/bookings/copy";
 import { sendBookingNotifications } from "@/lib/bookings/notifications";
+import { postQuickConfirmCard } from "@/lib/bookings/quick-confirm";
 import { saveBookingAttribution } from "@/lib/bookings/attribution";
 import { calculateTransferEstimate, privateBoatPrice } from "@/lib/bookings/transfer-price";
 import type { BookingAttribution } from "@/lib/analytics/attribution";
@@ -230,6 +231,9 @@ export async function createTransferBookingInquiry(
     priceBreakdown: estimate.breakdown,
     currency: estimate.currency,
   });
+
+  // The ready confirmation with a one-tap Send button, in the booking chat.
+  await postQuickConfirmCard(data.id);
 
   return { ok: true, bookingReference: data.booking_reference };
 }

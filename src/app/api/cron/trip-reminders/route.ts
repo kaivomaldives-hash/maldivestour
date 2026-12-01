@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 
 import { NextResponse } from "next/server";
 
+import { runQuickConfirmChecks } from "@/lib/bookings/quick-confirm";
 import { runTripReminders } from "@/lib/reminders/trip-reminders";
 
 /**
@@ -51,8 +52,11 @@ export async function POST(request: Request) {
   if (searchParams.get("chats") === "1") return NextResponse.json(await listTelegramChats());
 
   try {
-    const report = await runTripReminders({ dryRun: searchParams.get("dry") === "1" });
-    return NextResponse.json(report);
+    const dryRun = searchParams.get("dry") === "1";
+    const report = await runTripReminders({ dryRun });
+    // Same 5-minute tick: post missed one-tap confirm cards, nudge untapped ones.
+    const quickConfirm = dryRun ? null : await runQuickConfirmChecks().catch((err: unknown) => ({ error: err instanceof Error ? err.message : String(err) }));
+    return NextResponse.json({ ...report, quickConfirm });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error("[reminders] run failed:", message);

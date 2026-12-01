@@ -357,7 +357,13 @@ export async function sendBookingConfirmedEmail(input: BookingConfirmedEmailInpu
       <strong>Status:</strong> Confirmed</p>${input.source === "transfer" ? transferConfirmationBlocks(input).payment : ""}`,
         });
 
-    const result = await sendResendEmail(input.customerEmail, email.subject, email.html);
+    // A copy to the team inbox (BOOKING_EMAIL_CC, comma-separated), so every
+    // confirmation shows up there too.
+    const cc = (process.env.BOOKING_EMAIL_CC ?? "")
+      .split(",")
+      .map((e) => e.trim())
+      .filter((e) => e && e.toLowerCase() !== input.customerEmail.toLowerCase());
+    const result = await sendResendEmail(input.customerEmail, email.subject, email.html, { cc });
     const nowIso = new Date().toISOString();
 
     const { error: insertError } = await admin.from("booking_notifications").insert({

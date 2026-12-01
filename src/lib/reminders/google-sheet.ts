@@ -16,7 +16,7 @@ import { createSign } from "node:crypto";
  */
 
 export const DEFAULT_TRIP_SHEET_ID = "1xgyWcP5GuEijhAerC60Lh8DbJhnLEYrjo4WXe-Jsxqs";
-const DEFAULT_RANGE = "Sheet1!A1:P";
+const DEFAULT_RANGE = "Sheet1!A1:U";
 
 function base64url(input: string | Buffer): string {
   return Buffer.from(input).toString("base64").replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");

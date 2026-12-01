@@ -357,7 +357,8 @@ export function findSheetOtherLeg(trip: Trip, rows: string[][]): Trip["otherLeg"
 }
 
 /** Sheet1 columns: A company, B date, C time, D from, E to, G flight note,
- * H status, K boat, L contact, P remarks. */
+ * H status, I payment, K boat, L contact, P remarks, and (from 1 Dec 2026)
+ * Q guest name, R email, S pax, T amount, U booking ref. */
 export function sheetRowToTrip(row: string[], dates: string[], bookingRefs: string[]): Trip | null {
   const company = cell(row, 0).toUpperCase();
   if (company && company !== "MTG" && company !== "MST") return null;
@@ -388,30 +389,37 @@ export function sheetRowToTrip(row: string[], dates: string[], bookingRefs: stri
   const nameInRemarks = remarkParts.map((p) => p.match(/^([A-Za-zÀ-ÿ'.-]+(?: [A-Za-zÀ-ÿ'.-]+)+)\s*x\s*\d+$/)?.[1]).find(Boolean);
   // Payment: column I, plus remarks such as "330 cash", "PAID", "260 return".
   const paymentParts = [cell(row, 8), ...remarkParts.filter((p) => !/^MST-/i.test(p) && /\b(paid|cash|usdt|usd|eur)\b|\$|\b\d+\s*(return|one way)\b|\b\d{2,5}\b(?!\s*(pax|adults?|kids?|child|children|infants?)\b)/i.test(p))];
-  const payment = [...new Set(paymentParts.filter(Boolean))].join(", ") || null;
+  const guessedPayment = [...new Set(paymentParts.filter(Boolean))].join(", ") || null;
+  // Columns Q–U (added 1 Dec 2026) win over anything guessed from L and P.
+  const sheetName = cell(row, 16) || null;
+  const sheetEmail = cell(row, 17) || null;
+  const sheetPax = cell(row, 18) || null;
+  const sheetAmount = cell(row, 19) || null;
+  const sheetRef = cell(row, 20) || null;
 
   return {
     source: "sheet",
     brand,
     key: [date, time ?? cell(row, 2), from, to, contact ?? ""].join("|").toLowerCase(),
     bookingId: null,
-    reference: mstRef,
+    reference: sheetRef ?? mstRef,
     date,
     time,
     from: from || "—",
     to: to || "—",
-    guestName: nameInRemarks ?? (nameInContact && /[a-z]/i.test(nameInContact) ? nameInContact : null),
+    guestName: sheetName ?? nameInRemarks ?? (nameInContact && /[a-z]/i.test(nameInContact) ? nameInContact : null),
     guestCount:
+      (sheetPax && /^\d+$/.test(sheetPax) ? `${sheetPax} pax` : sheetPax) ??
       remarkParts.find((p) => /\d+\s*(adults?|pax|kids?|child|children|people|persons?|guests?)\b/i.test(p)) ??
       (count ? `${count[1]} ${count[2].toLowerCase()}` : null) ??
       remarkParts.map((p) => p.match(/\sx\s*(\d+)$/i)?.[1]).filter(Boolean).map((n) => `${n} guests`)[0] ??
       null,
-    payment,
+    payment: sheetAmount ?? guessedPayment,
     flight,
     boat: cell(row, 10) || null,
     boatContact: null,
     contact,
-    email: contactEmail(contact),
+    email: sheetEmail ?? contactEmail(contact),
     phone: contactPhone(contact),
     otherLeg: null,
     notes: remarks,
@@ -444,6 +452,8 @@ export function teamMessage(kind: Exclude<ReminderKind, "guest_day_before">, tri
     line("Flight", trip.flight),
     line("Boat", [trip.boat, trip.boatContact].filter(Boolean).join(", ") || null),
     line("Contact", trip.contact),
+    trip.email && !trip.contact?.includes(trip.email) ? line("Email", trip.email) : "",
+    trip.payment ? line("Amount", trip.payment) : "",
     trip.otherLeg ? line(trip.otherLeg.label === "Return" ? "Return trip" : "Arrival trip", trip.otherLeg.text) : "",
     trip.reference ? line("Ref", trip.reference) : "",
     trip.notes ? line("Notes", trip.notes) : "",

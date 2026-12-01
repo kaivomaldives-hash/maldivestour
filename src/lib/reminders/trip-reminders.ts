@@ -8,14 +8,16 @@ import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
  * Automatic reminders for confirmed MTG (maldivestour.guide) transfers.
- * MTG only: maldives-transfers.com (MST) trips are never included.
+ * The team group also gets maldives-transfers.com (MST) trips from the team
+ * sheet, labelled MST (owner's choice, 1 Dec 2026). Guest emails only ever
+ * go to MTG website bookings.
  *
  * Where trips come from (owner's choice, 27 Nov 2026: both):
  *   - website bookings: transfer bookings with status "confirmed";
  *   - the team Google Sheet "Male Atoll Activities", Sheet1: rows whose
- *     status (column H) is "Confirm". Rows marked for another company in
- *     column A (MST, Chill...) or mentioning an MST-xxxxxx reference are
- *     skipped, and so are rows that repeat a website booking's reference.
+ *     status (column H) is "Confirm". Rows for MTG or MST (column A, or an
+ *     MST-xxxxxx reference) are used; rows for other companies (Chill...)
+ *     are skipped, and so are rows that repeat a website booking's reference.
  *
  * What goes out, all in Maldives time (UTC+5):
  *   - Team Telegram group (TELEGRAM_TRANSFER_CHAT_ID): the day before the
@@ -41,6 +43,8 @@ export type ReminderKind = "team_day_before" | "team_2h" | "team_1h" | "guest_da
 
 export interface Trip {
   source: "booking" | "sheet";
+  /** Which business the trip belongs to: MTG, or MST (maldives-transfers.com). */
+  brand: "MTG" | "MST";
   key: string;
   bookingId: string | null;
   reference: string | null;
@@ -235,6 +239,7 @@ async function loadBookingTrips(admin: ReturnType<typeof createAdminClient>, dat
     const total = r.quoted_price ?? r.estimated_price ?? null;
     const common = {
       source: "booking" as const,
+      brand: "MTG" as const,
       bookingId: r.id,
       reference: r.booking_reference,
       guestName: r.customer_name,
@@ -285,10 +290,11 @@ const cell = (row: string[], index: number) => (row[index] ?? "").replace(/\s+/g
 /** Sheet1 columns: A company, B date, C time, D from, E to, G flight note,
  * H status, K boat, L contact, P remarks. */
 export function sheetRowToTrip(row: string[], dates: string[], bookingRefs: string[]): Trip | null {
-  const company = cell(row, 0);
-  if (company && company.toUpperCase() !== "MTG") return null;
+  const company = cell(row, 0).toUpperCase();
+  if (company && company !== "MTG" && company !== "MST") return null;
   const allText = row.join(" ");
-  if (/\bMST-\d+/i.test(allText)) return null;
+  const mstRef = allText.match(/\bMST-\d+/i)?.[0]?.toUpperCase() ?? null;
+  const brand: Trip["brand"] = company === "MST" || mstRef ? "MST" : "MTG";
   if (bookingRefs.some((ref) => allText.includes(ref))) return null;
   if (!/^confirm/i.test(cell(row, 7))) return null;
 
@@ -304,7 +310,10 @@ export function sheetRowToTrip(row: string[], dates: string[], bookingRefs: stri
   const flight = cell(row, 6) || null;
   const count = `${remarks ?? ""} ${flight ?? ""}`.match(/(\d+)\s*(pax|adults?|people|persons?|guests?)\b/i);
   // A name written after the phone number in column L, e.g. "33 758795635 Triki".
-  const nameInContact = contact?.replace(/[+\d()\-.·\s]+/g, " ").trim();
+  const nameInContact = contact
+    ?.replace(/\S+@\S+/g, " ")
+    .replace(/[+\d()\-.·\s]+/g, " ")
+    .trim();
   const remarkParts = (remarks ?? "").split(/[,;]/).map((p) => p.trim()).filter(Boolean);
   // A name in the remarks, e.g. "Guilherme Ramos x4".
   const nameInRemarks = remarkParts.map((p) => p.match(/^([A-Za-zÀ-ÿ'.-]+(?: [A-Za-zÀ-ÿ'.-]+)+)\s*x\s*\d+$/)?.[1]).find(Boolean);
@@ -314,15 +323,20 @@ export function sheetRowToTrip(row: string[], dates: string[], bookingRefs: stri
 
   return {
     source: "sheet",
+    brand,
     key: [date, time ?? cell(row, 2), from, to, contact ?? ""].join("|").toLowerCase(),
     bookingId: null,
-    reference: null,
+    reference: mstRef,
     date,
     time,
     from: from || "—",
     to: to || "—",
-    guestName: (nameInContact && /[a-z]/i.test(nameInContact) ? nameInContact : null) ?? nameInRemarks ?? null,
-    guestCount: remarkParts.find((p) => /\d+\s*(adults?|pax|kids?|child|children|people|persons?|guests?)\b/i.test(p)) ?? (count ? `${count[1]} ${count[2].toLowerCase()}` : null),
+    guestName: nameInRemarks ?? (nameInContact && /[a-z]/i.test(nameInContact) ? nameInContact : null),
+    guestCount:
+      remarkParts.find((p) => /\d+\s*(adults?|pax|kids?|child|children|people|persons?|guests?)\b/i.test(p)) ??
+      (count ? `${count[1]} ${count[2].toLowerCase()}` : null) ??
+      remarkParts.map((p) => p.match(/\sx\s*(\d+)$/i)?.[1]).filter(Boolean).map((n) => `${n} guests`)[0] ??
+      null,
     payment,
     flight,
     boat: cell(row, 10) || null,
@@ -348,7 +362,7 @@ const TEAM_HEADINGS: Record<Exclude<ReminderKind, "guest_day_before">, string> =
 export function teamMessage(kind: Exclude<ReminderKind, "guest_day_before">, trip: Trip): string {
   const line = (label: string, value: string | null) => `<b>${label}:</b> ${escapeHtml(value || "—")}`;
   return [
-    `<b>${TEAM_HEADINGS[kind]}</b>`,
+    `<b>${trip.brand} · ${TEAM_HEADINGS[kind]}</b>`,
     line("Date", shortDate(trip.date)),
     line("Time", trip.time ?? "not set"),
     line("From", trip.from),
@@ -361,7 +375,7 @@ export function teamMessage(kind: Exclude<ReminderKind, "guest_day_before">, tri
     line("Contact", trip.contact),
     trip.reference ? line("Ref", trip.reference) : "",
     trip.notes ? line("Notes", trip.notes) : "",
-    trip.source === "sheet" ? "<i>From the team sheet</i>" : "<i>Website booking</i>",
+    trip.source === "sheet" ? `<i>${trip.brand} · from the team sheet</i>` : "<i>MTG · website booking</i>",
   ]
     .filter(Boolean)
     .join("\n");

@@ -367,6 +367,22 @@ T=$(grep -E '^TELEGRAM_BOT_TOKEN=' deploy/.env | cut -d= -f2-); S=$(grep -E '^TE
 After this, `trip-reminders.sh --chats` no longer works (Telegram hands
 updates to the website instead).
 
+## Follow-ups and cancellations
+
+For every confirmed transfer, if the guest has not replied to the
+confirmation email: a follow-up email after 6 hours, another after 12 hours,
+a final notice after 24 hours ("we will cancel in 12 hours"), and after 36
+hours a Telegram card with **Cancel booking** and **Keep it** buttons.
+Nothing is cancelled without that tap. After each email the bot sends a
+Telegram note with **Stop chasing**, for guests who answered on WhatsApp.
+
+A guest has replied when the confirmation inbox holds a message from their
+address newer than the confirmation. The server asks a small Google Apps
+Script (set up once, signed in as contactmvtourguide@gmail.com) that answers
+only yes or no. If the check fails, nothing is sent. Only confirmations sent
+after `FOLLOW_UP_FROM` are chased. Turn on with `FOLLOW_UPS=on`, then restart
+the website.
+
 ## Everyday maintenance
 
 | Task | Command (as `mtg`, in `~/maldivestour`) |

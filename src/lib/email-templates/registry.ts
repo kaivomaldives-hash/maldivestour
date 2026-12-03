@@ -12,6 +12,10 @@ export type EmailTemplateKey =
   | "transfer_confirmed"
   | "booking_thank_you"
   | "transfer_reminder"
+  | "follow_up_first"
+  | "follow_up_second"
+  | "follow_up_final"
+  | "cancelled_no_reply"
   | "holiday_confirmed"
   | "auth_confirmation"
   | "auth_recovery"
@@ -42,6 +46,100 @@ export interface EmailTemplateDef {
 const CONTACT = `For reservations or changes, contact our reservation team: contact@maldivestour.guide or WhatsApp +960 779 4332.`;
 
 const SAMPLE_DETAILS = `<p><strong>Reference:</strong> MTG-2026-000123<br/><strong>Product:</strong> Velana International Airport to Club Med Kani Maldives<br/>Requested date: 2026-12-20<br/><strong>Guests:</strong> 2 adults</p><p>Estimated total: USD 220 (2 adults × USD 110)</p>`;
+
+const FOLLOW_UP_SAMPLE_TRIP = `<p><strong>Velana International Airport to Club Med Kani Maldives</strong><br/><strong>Date and Time:</strong> 20/12/26 at 14:30<br/><strong>Guests:</strong> 2 adults<br/><strong>Booking reference:</strong> MTG-2026-000123</p>`;
+const FOLLOW_UP_PLACEHOLDERS: PlaceholderDef[] = [
+  { name: "first_name", description: "Customer's first name" },
+  { name: "customer_name", description: "Customer's full name" },
+  { name: "reference", description: "Booking reference" },
+  { name: "route", description: "e.g. Velana International Airport to Club Med Kani Maldives" },
+  { name: "trip_details", description: "Route, date and time, guests and reference", block: true },
+];
+const FOLLOW_UP_SAMPLE = { first_name: "Anna", customer_name: "Anna Smith", reference: "MTG-2026-000123", route: "Velana International Airport to Club Med Kani Maldives" };
+const FOLLOW_UP_SIGN_OFF = `Thank you,
+Reservation Team, Maldives Tour Guide
+
+> +960 779 4332
+contact@maldivestour.guide
+https://maldivestour.guide/`;
+
+/** The emails sent when a guest has not answered a confirmation (see src/lib/bookings/follow-ups.ts). */
+const FOLLOW_UP_TEMPLATES: EmailTemplateDef[] = [
+  {
+    key: "follow_up_first",
+    name: "No reply: first follow-up (6 hours)",
+    description: "Sent automatically 6 hours after a confirmation email if the guest has not replied.",
+    group: "Bookings",
+    defaultSubject: "Please confirm your transfer — {{reference}}",
+    defaultBody: `Dear {{first_name}},
+
+We sent you the confirmation for your transfer a few hours ago and have not heard back yet. Please reply to this email, or WhatsApp us on +960 779 4332, to say that you have seen it and that the details are correct.
+
+{{trip_details}}
+
+${FOLLOW_UP_SIGN_OFF}`,
+    placeholders: FOLLOW_UP_PLACEHOLDERS,
+    sample: FOLLOW_UP_SAMPLE,
+    sampleBlocks: { trip_details: FOLLOW_UP_SAMPLE_TRIP },
+  },
+  {
+    key: "follow_up_second",
+    name: "No reply: second follow-up (12 hours)",
+    description: "Sent automatically 12 hours after a confirmation email if the guest has still not replied.",
+    group: "Bookings",
+    defaultSubject: "Reminder: please confirm your transfer — {{reference}}",
+    defaultBody: `Dear {{first_name}},
+
+This is a second reminder. We are holding a boat for you and still need you to reply to confirm your transfer. A short "confirmed" reply to this email, or a WhatsApp message to +960 779 4332, is enough.
+
+{{trip_details}}
+
+If anything needs to change (flight, time or number of guests), please tell us in your reply.
+
+${FOLLOW_UP_SIGN_OFF}`,
+    placeholders: FOLLOW_UP_PLACEHOLDERS,
+    sample: FOLLOW_UP_SAMPLE,
+    sampleBlocks: { trip_details: FOLLOW_UP_SAMPLE_TRIP },
+  },
+  {
+    key: "follow_up_final",
+    name: "No reply: final notice (24 hours)",
+    description: "Sent automatically 24 hours after a confirmation email: warns that the booking will be cancelled in 12 hours without a reply.",
+    group: "Bookings",
+    defaultSubject: "Final notice: your transfer will be cancelled in 12 hours — {{reference}}",
+    defaultBody: `Dear {{first_name}},
+
+We have not heard from you since we confirmed your transfer. To keep the boat free for other guests, **we will cancel this booking in 12 hours if we do not hear from you.**
+
+If you still want to travel, please reply "confirmed" to this email or WhatsApp us on +960 779 4332.
+
+{{trip_details}}
+
+${FOLLOW_UP_SIGN_OFF}`,
+    placeholders: FOLLOW_UP_PLACEHOLDERS,
+    sample: FOLLOW_UP_SAMPLE,
+    sampleBlocks: { trip_details: FOLLOW_UP_SAMPLE_TRIP },
+  },
+  {
+    key: "cancelled_no_reply",
+    name: "Cancelled: no reply",
+    description: "Sent when you tap Cancel on a booking whose guest never replied to the confirmation and the follow-ups.",
+    group: "Bookings",
+    defaultSubject: "Your transfer has been cancelled — {{reference}}",
+    defaultBody: `Dear {{first_name}},
+
+Because we did not receive a reply, we have cancelled the transfer below and released the boat.
+
+{{trip_details}}
+
+If you still want to travel, please tell us on WhatsApp +960 779 4332 or by reply to this email and we will check availability again. There is nothing to pay.
+
+${FOLLOW_UP_SIGN_OFF}`,
+    placeholders: FOLLOW_UP_PLACEHOLDERS,
+    sample: FOLLOW_UP_SAMPLE,
+    sampleBlocks: { trip_details: FOLLOW_UP_SAMPLE_TRIP },
+  },
+];
 
 export const EMAIL_TEMPLATES: EmailTemplateDef[] = [
   {
@@ -234,6 +332,7 @@ https://maldivestour.guide/`,
       payment: `<p><strong>Your total amount is USD 440, payable in cash (USD) or crypto (USDT). We do not accept card payments on boats.</strong></p>`,
     },
   },
+  ...FOLLOW_UP_TEMPLATES,
   {
     key: "holiday_confirmed",
     name: "Custom holiday confirmed",

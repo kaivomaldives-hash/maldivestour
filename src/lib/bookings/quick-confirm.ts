@@ -73,7 +73,7 @@ interface BookingRow {
   transfer_return_registration_number: string | null;
 }
 
-interface LoadedBooking extends BookingRow {
+export interface LoadedBooking extends BookingRow {
   originTitle: string | null;
   destinationTitle: string | null;
 }
@@ -96,7 +96,7 @@ function defaultBoat(): TransferBoatDetails | null {
   };
 }
 
-async function loadBooking(admin: Admin, id: string): Promise<LoadedBooking | null> {
+export async function loadBooking(admin: Admin, id: string): Promise<LoadedBooking | null> {
   const { data, error } = await admin.from("bookings").select("*").eq("id", id).maybeSingle<BookingRow>();
   if (error || !data) return null;
   const ids = [data.origin_location_id, data.destination_location_id].filter((v): v is string => Boolean(v));
@@ -116,7 +116,7 @@ async function loadBooking(admin: Admin, id: string): Promise<LoadedBooking | nu
 /* Telegram                                                            */
 /* ------------------------------------------------------------------ */
 
-async function telegram<T = unknown>(method: string, body: Record<string, unknown>): Promise<{ ok: boolean; result?: T; error?: string }> {
+export async function telegram<T = unknown>(method: string, body: Record<string, unknown>): Promise<{ ok: boolean; result?: T; error?: string }> {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   if (!token) return { ok: false, error: "TELEGRAM_BOT_TOKEN is not configured" };
   try {
@@ -245,7 +245,7 @@ export async function postQuickConfirmCard(bookingId: string): Promise<void> {
 /* The tap                                                             */
 /* ------------------------------------------------------------------ */
 
-interface CallbackQuery {
+export interface CallbackQuery {
   id: string;
   data?: string;
   from?: { first_name?: string; username?: string };

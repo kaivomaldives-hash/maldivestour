@@ -154,3 +154,26 @@ export async function readTripSheetRows(): Promise<string[][]> {
   if (!res.ok) throw new Error(`Reading the trip sheet failed: ${body?.error?.message ?? res.status}`);
   return body?.values ?? [];
 }
+
+/**
+ * Marks every sheet row of a booking (found by its booking reference in
+ * any cell) as cancelled by writing "Cancelled" in the status column H.
+ * Returns the row numbers changed.
+ */
+export async function markTripSheetRowsCancelled(reference: string): Promise<number[]> {
+  const rows = await readTripSheetRows();
+  const hits: number[] = [];
+  rows.forEach((row, i) => {
+    if (row.some((cell) => String(cell ?? "").includes(reference))) hits.push(i + 1);
+  });
+  if (!hits.length) return [];
+  const token = await sheetToken(true);
+  await sheetApi(token, "/values:batchUpdate", {
+    method: "POST",
+    body: JSON.stringify({
+      valueInputOption: "RAW",
+      data: hits.map((n) => ({ range: `Sheet1!H${n}`, values: [["Cancelled"]] })),
+    }),
+  });
+  return hits;
+}

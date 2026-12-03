@@ -208,8 +208,15 @@ function guestCountText(adults: number, children: number, infants: number): stri
   return parts.join(", ");
 }
 
+/** 14:30:00 -> 14:30. A saved time of 00:00 means "no time given", so it is treated as unknown. */
 function hhmm(time: string | null): string | null {
-  return time ? time.slice(0, 5) : null;
+  const t = time ? time.slice(0, 5) : null;
+  return t && t !== "00:00" ? t : null;
+}
+
+/** RICHMOND -> Richmond (guests often type their name in capitals). */
+function properCase(name: string): string {
+  return name === name.toUpperCase() ? name.toLowerCase().replace(/(^|[\s'-])(\p{L})/gu, (_m, a: string, b: string) => a + b.toUpperCase()) : name;
 }
 
 async function loadBookingTrips(admin: ReturnType<typeof createAdminClient>, dates: string[]): Promise<Trip[]> {
@@ -247,7 +254,7 @@ async function loadBookingTrips(admin: ReturnType<typeof createAdminClient>, dat
       brand: "MTG" as const,
       bookingId: r.id,
       reference: r.booking_reference,
-      guestName: r.customer_name,
+      guestName: properCase(r.customer_name),
       guestCount: guestCountText(r.adults, r.children, r.infants),
       payment: total != null ? `${r.currency ?? "USD"} ${total}${roundTrip ? " (round trip)" : ""}, cash USD or USDT` : null,
       contact,
@@ -255,7 +262,7 @@ async function loadBookingTrips(admin: ReturnType<typeof createAdminClient>, dat
       phone: [r.customer_whatsapp, r.customer_phone && r.customer_phone !== r.customer_whatsapp ? r.customer_phone : null].filter(Boolean).join(", ") || null,
       notes: r.special_requests,
       guestEmail: r.customer_email || null,
-      guestFirstName: r.customer_name.trim().split(/\s+/)[0] || r.customer_name,
+      guestFirstName: properCase(r.customer_name.trim().split(/\s+/)[0] || r.customer_name),
       paymentText: transferPaymentText(total, r.currency ?? "USD", roundTrip),
     };
     if (r.travel_date) {
@@ -444,7 +451,7 @@ export function teamMessage(kind: Exclude<ReminderKind, "guest_day_before">, tri
   return [
     `<b>${trip.brand} · ${TEAM_HEADINGS[kind]}</b>`,
     line("Date", shortDate(trip.date)),
-    line("Time", trip.time ?? "not set"),
+    line("Time", trip.time ?? "to be confirmed"),
     line("From", trip.from),
     line("To", trip.to),
     line("Guest", trip.guestName),
@@ -482,7 +489,7 @@ async function sendTelegram(chatId: string, text: string): Promise<{ ok: boolean
 
 export async function guestEmail(trip: Trip): Promise<{ subject: string; html: string }> {
   const lines: Array<[string, string | null]> = [
-    ["Date and Time", `${shortDate(trip.date)}${trip.time ? ` at ${trip.time}` : ""}`],
+    ["Date and Time", `${shortDate(trip.date)}${trip.time ? ` at ${trip.time}` : " (pickup time to be confirmed)"}`],
     ["Guests", trip.guestCount],
     ["Flight", trip.flight],
     ["Boat Name", trip.boat],

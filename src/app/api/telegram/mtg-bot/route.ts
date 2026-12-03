@@ -2,6 +2,7 @@ import { timingSafeEqual } from "node:crypto";
 
 import { NextResponse } from "next/server";
 
+import { handleFollowUpTap } from "@/lib/bookings/follow-ups";
 import { handleQuickConfirmTap } from "@/lib/bookings/quick-confirm";
 
 /**
@@ -25,7 +26,9 @@ export async function POST(request: Request) {
   const update = (await request.json().catch(() => null)) as { callback_query?: Parameters<typeof handleQuickConfirmTap>[0] } | null;
   if (update?.callback_query) {
     try {
-      await handleQuickConfirmTap(update.callback_query);
+      const query = update.callback_query;
+      if (query.data?.startsWith("fu:")) await handleFollowUpTap(query);
+      else await handleQuickConfirmTap(query);
     } catch (err) {
       console.error("[telegram] button handling failed:", err instanceof Error ? err.message : String(err));
     }

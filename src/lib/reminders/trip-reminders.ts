@@ -585,6 +585,22 @@ export async function runTripReminders(options: { now?: Date; dryRun?: boolean }
     }
   }
 
+  // A sheet row typed in by hand without the booking reference (same day,
+  // same phone number) is the same trip as the website booking: show the
+  // booking's full details once, and take the time from the sheet when the
+  // booking only has a placeholder 00:00.
+  const lastDigits = (v: string | null | undefined) => (v ?? "").replace(/\D/g, "").slice(-8);
+  sheetTrips = sheetTrips.filter((s) => {
+    const sKey = lastDigits(contactPhone(s.contact));
+    if (sKey.length < 7) return true;
+    const match = bookingTrips.find(
+      (b) => b.date === s.date && (b.phone ?? "").split(",").some((p) => lastDigits(p) === sKey) && samePlace(b.from, s.from) && samePlace(b.to, s.to),
+    );
+    if (!match) return true;
+    if ((!match.time || match.time === "00:00") && s.time) match.time = s.time;
+    return false;
+  });
+
   const due: DueReminder[] = [];
   for (const trip of [...bookingTrips, ...sheetTrips]) {
     for (const kind of dueKinds(trip, now)) {

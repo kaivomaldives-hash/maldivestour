@@ -243,3 +243,53 @@ export async function runWeatherWatch(options: { now?: Date; dryRun?: boolean } 
   }
   return report;
 }
+
+/**
+ * The day-before weather message for the team group: from 09:00 Maldives time
+ * (with the day-before reminders), once per day, when there are trips
+ * tomorrow. Tomorrow's sea forecast, the Met Service alerts and forecast, and
+ * the trips that will run.
+ */
+export async function runDayBeforeWeather(options: { now?: Date; dryRun?: boolean } = {}): Promise<{ sent: boolean; date: string | null }> {
+  if (process.env.WEATHER_WATCH !== "on") return { sent: false, date: null };
+  const now = options.now ?? new Date();
+  const { date: today, hour } = mvParts(now);
+  if (hour < 9) return { sent: false, date: null };
+  const d = new Date(`${today}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  const tomorrow = d.toISOString().slice(0, 10);
+
+  const chatId = process.env.TELEGRAM_TRANSFER_CHAT_ID;
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!chatId || !token) return { sent: false, date: tomorrow };
+
+  const admin = createAdminClient();
+  const { bookingTrips, sheetTrips } = await collectTrips(admin, [tomorrow]);
+  const trips = [...bookingTrips, ...sheetTrips].filter((t) => t.date === tomorrow).sort((a, b) => (a.time ?? "99").localeCompare(b.time ?? "99"));
+  if (!trips.length) return { sent: false, date: tomorrow };
+  if (options.dryRun) return { sent: false, date: tomorrow };
+
+  const { error: claim } = await admin.from("weather_notices").insert({ trip_key: `daybefore:${tomorrow}`, level: 0 } as unknown as never);
+  if (claim) return { sent: false, date: tomorrow };
+
+  const weather = await weatherNow(tomorrow);
+  const head = weather.level >= 3 ? "🔴" : weather.level === 2 ? "🟠" : weather.level === 1 ? "🟡" : "🟢";
+  const list = trips.map((t) => `• ${t.brand} ${t.time ?? "?"} ${escapeHtml(t.from)} → ${escapeHtml(t.to)}${t.guestName ? ` (${escapeHtml(t.guestName)})` : ""}`).join("\n");
+  const advice =
+    weather.level >= 2
+      ? "Warn the guests and offer the private 15-seater boat."
+      : weather.level === 1
+        ? "Choppy sea: mention the 15-seater boat if a guest asks."
+        : "No weather action needed.";
+  const text = `<b>${head} Weather for tomorrow ${shortDate(tomorrow)}</b> — ${LEVEL_LABEL[weather.level]}\n${weather.sea || weather.alert || weather.met ? escapeHtml(conditionsText(weather)) : "Forecast not available."}\n\nTrips tomorrow:\n${list}\n\n${advice}`;
+  const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id: chatId, text, parse_mode: "HTML", disable_web_page_preview: true }),
+  }).catch(() => null);
+  if (!res?.ok) {
+    await admin.from("weather_notices").delete().eq("trip_key", `daybefore:${tomorrow}`).eq("level", 0);
+    return { sent: false, date: tomorrow };
+  }
+  return { sent: true, date: tomorrow };
+}

@@ -1,6 +1,7 @@
 import "server-only";
 
 import { activityHref, type ActivityCategory } from "@/lib/activities/types";
+import { privateBoatOffer, privateBoatOfferHtml, type PrivateBoatOffer } from "@/lib/bookings/private-boat-offer";
 import { isAutoPaymentNote, transferPaymentText } from "@/lib/bookings/transfer-price";
 import { buttonHtml } from "@/lib/email-templates/render";
 import { renderEmail } from "@/lib/email-templates/repository";
@@ -289,7 +290,7 @@ function boatDetailLines(boat: TransferBoatDetails): string {
 
 /** The editable transfer email's two built pieces: the trip(s) with boat
  * details, and the payment line (the staff-written note, else the total). */
-function transferConfirmationBlocks(input: BookingConfirmedEmailInput): { trip_details: string; payment: string } {
+function transferConfirmationBlocks(input: BookingConfirmedEmailInput, offer: PrivateBoatOffer | null = null): { trip_details: string; payment: string } {
   const routeTitle = routeTitleOf(input);
 
   const outboundSection = `<p><strong>${escapeHtml(routeTitle)}</strong><br/>
@@ -308,7 +309,12 @@ function transferConfirmationBlocks(input: BookingConfirmedEmailInput): { trip_d
   const extra = isAutoPaymentNote(input.paymentNote) ? "" : `<p>${escapeHtml(input.paymentNote!.trim()).replace(/\n/g, "<br/>")}</p>`;
   const payment = `<p><strong>${escapeHtml(standard)}</strong></p>${extra}`;
 
-  return { trip_details: `${outboundSection}\n${returnSection}`, payment };
+  // What the guest is travelling on, so the boat size is never a surprise.
+  const size = input.outboundBoat?.boatSize ? ` ${escapeHtml(input.outboundBoat.boatSize)}` : "";
+  const offerText = privateBoatOfferHtml(offer, escapeHtml);
+  const boatNotice = `<p><strong>About your boat:</strong> your transfer is on our${size} speedboat. It is open to the sea and can be bumpy in rough weather.${offerText ? ` ${offerText}` : ""}</p>`;
+
+  return { trip_details: `${outboundSection}\n${returnSection}\n${boatNotice}`, payment };
 }
 
 function routeTitleOf(input: BookingConfirmedEmailInput): string {
@@ -346,8 +352,9 @@ export async function sendBookingConfirmedEmail(input: BookingConfirmedEmailInpu
       route: routeTitleOf(input),
     };
 
+    const offer = isTransferConfirmation ? await privateBoatOffer(input.bookingId) : null;
     const email = isTransferConfirmation
-      ? await renderEmail("transfer_confirmed", values, transferConfirmationBlocks(input))
+      ? await renderEmail("transfer_confirmed", values, transferConfirmationBlocks(input, offer))
       : await renderEmail("booking_confirmed", values, {
           booking_details: `<p><strong>Reference:</strong> ${escapeHtml(input.bookingReference)}<br/>
       <strong>Booking:</strong> ${escapeHtml(input.productTitle)}<br/>

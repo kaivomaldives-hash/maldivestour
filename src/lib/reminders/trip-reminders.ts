@@ -1,9 +1,11 @@
 import "server-only";
 
+import { privateBoatOffer, privateBoatOfferHtml } from "@/lib/bookings/private-boat-offer";
 import { transferPaymentText } from "@/lib/bookings/transfer-price";
 import { renderEmail } from "@/lib/email-templates/repository";
 import { escapeHtml, sendResendEmail } from "@/lib/notifications/email";
 import { isSheetConfigured, readTripSheetRows } from "@/lib/reminders/google-sheet";
+import { seaForecast } from "@/lib/reminders/sea-forecast";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 /**
@@ -500,6 +502,16 @@ export async function guestEmail(trip: Trip): Promise<{ subject: string; html: s
       .filter(([, v]) => v)
       .map(([label, v]) => `<strong>${label}:</strong> ${escapeHtml(v as string)}<br/>`)
       .join("\n    ")}</p>`;
+  // Tomorrow's sea forecast: a plain line when calm, a highlighted warning
+  // with the private-boat offer when choppy or rough.
+  const [sea, offer] = await Promise.all([seaForecast(trip.date), trip.bookingId ? privateBoatOffer(trip.bookingId) : Promise.resolve(null)]);
+  let seaBlock = "";
+  if (sea?.level === "calm") {
+    seaBlock = `<p><strong>Sea forecast for ${escapeHtml(shortDate(trip.date))}:</strong> calm (${escapeHtml(sea.summary)}).</p>`;
+  } else if (sea) {
+    const offerText = privateBoatOfferHtml(offer, escapeHtml);
+    seaBlock = `<div style="background:#fff4e5;border-left:4px solid #e08a00;padding:10px 14px;margin:12px 0"><p style="margin:0 0 6px"><strong>⚠ Sea forecast for ${escapeHtml(shortDate(trip.date))}: ${sea.level === "rough" ? "rough sea expected" : "choppy sea expected"}</strong> (${escapeHtml(sea.summary)}). The boat can be bumpy and some guests may feel uncomfortable, especially children and anyone prone to sea sickness.</p>${offerText ? `<p style="margin:0">${offerText}</p>` : ""}</div>`;
+  }
   return renderEmail(
     "transfer_reminder",
     {
@@ -509,14 +521,21 @@ export async function guestEmail(trip: Trip): Promise<{ subject: string; html: s
       route: `${trip.from} to ${trip.to}`,
     },
     {
-      trip_details: tripDetails,
+      trip_details: tripDetails + seaBlock,
       payment: trip.paymentText ? `<p><strong>${escapeHtml(trip.paymentText)}</strong></p>` : "",
     },
   );
 }
 
 async function deliver(admin: ReturnType<typeof createAdminClient>, kind: ReminderKind, trip: Trip, teamChatId: string): Promise<{ ok: boolean; error?: string }> {
-  if (kind !== "guest_day_before") return sendTelegram(teamChatId, teamMessage(kind, trip));
+  if (kind !== "guest_day_before") {
+    let text = teamMessage(kind, trip);
+    const sea = await seaForecast(trip.date);
+    if (sea && sea.level !== "calm") {
+      text += `\n<b>${sea.level === "rough" ? "⚠ ROUGH SEA" : "⚠ Choppy sea"}:</b> ${escapeHtml(sea.summary)}. Tell the guest, and offer the private 15-seater boat.`;
+    }
+    return sendTelegram(teamChatId, text);
+  }
 
   const email = await guestEmail(trip);
   // A copy goes to the team inbox (TRIP_REMINDER_CC_EMAIL, comma-separated).

@@ -98,7 +98,7 @@ export interface RunReport {
 /* ------------------------------------------------------------------ */
 
 /** Maldives calendar date (YYYY-MM-DD) and hour for a moment. */
-function mvParts(at: Date): { date: string; hour: number } {
+export function mvParts(at: Date): { date: string; hour: number } {
   const local = new Date(at.getTime() + MV_OFFSET_MS);
   return { date: local.toISOString().slice(0, 10), hour: local.getUTCHours() };
 }
@@ -118,7 +118,7 @@ export function tripStart(trip: Pick<Trip, "date" | "time">): Date | null {
 }
 
 /** 29/11/26, matching the confirmation emails and the team sheet. */
-function shortDate(isoDate: string): string {
+export function shortDate(isoDate: string): string {
   const [y, m, d] = isoDate.split("-");
   return `${d}/${m}/${y.slice(2)}`;
 }
@@ -564,21 +564,11 @@ async function deliver(admin: ReturnType<typeof createAdminClient>, kind: Remind
 /* One run                                                             */
 /* ------------------------------------------------------------------ */
 
-export async function runTripReminders(options: { now?: Date; dryRun?: boolean } = {}): Promise<RunReport> {
-  const now = options.now ?? new Date();
-  const dryRun = Boolean(options.dryRun);
-  const admin = createAdminClient();
-  const today = mvParts(now).date;
-  const dates = [today, addDays(today, 1)];
-
-  const teamChatId = process.env.TELEGRAM_TRANSFER_CHAT_ID ?? "";
-  const guestEmailsOn = process.env.TRIP_REMINDER_GUEST_EMAILS === "on";
-  const notConfigured: string[] = [];
-  if (!teamChatId) notConfigured.push("TELEGRAM_TRANSFER_CHAT_ID (team group reminders are off)");
-  if (!process.env.TELEGRAM_BOT_TOKEN) notConfigured.push("TELEGRAM_BOT_TOKEN");
-  if (!guestEmailsOn) notConfigured.push("TRIP_REMINDER_GUEST_EMAILS=on (guest emails are off)");
-  if (!isSheetConfigured()) notConfigured.push("GOOGLE_SERVICE_ACCOUNT_EMAIL/GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY (team sheet is not read)");
-
+/** Confirmed trips on the given dates: website bookings plus the team sheet, merged. */
+export async function collectTrips(
+  admin: ReturnType<typeof createAdminClient>,
+  dates: string[],
+): Promise<{ bookingTrips: Trip[]; sheetTrips: Trip[]; sheetRowsChecked: number; sheetError: string | null }> {
   const bookingTrips = await loadBookingTrips(admin, dates);
   const bookingRefs = [...new Set(bookingTrips.map((t) => t.reference).filter((v): v is string => Boolean(v)))];
 
@@ -619,6 +609,25 @@ export async function runTripReminders(options: { now?: Date; dryRun?: boolean }
     if ((!match.time || match.time === "00:00") && s.time) match.time = s.time;
     return false;
   });
+  return { bookingTrips, sheetTrips, sheetRowsChecked, sheetError };
+}
+
+export async function runTripReminders(options: { now?: Date; dryRun?: boolean } = {}): Promise<RunReport> {
+  const now = options.now ?? new Date();
+  const dryRun = Boolean(options.dryRun);
+  const admin = createAdminClient();
+  const today = mvParts(now).date;
+  const dates = [today, addDays(today, 1)];
+
+  const teamChatId = process.env.TELEGRAM_TRANSFER_CHAT_ID ?? "";
+  const guestEmailsOn = process.env.TRIP_REMINDER_GUEST_EMAILS === "on";
+  const notConfigured: string[] = [];
+  if (!teamChatId) notConfigured.push("TELEGRAM_TRANSFER_CHAT_ID (team group reminders are off)");
+  if (!process.env.TELEGRAM_BOT_TOKEN) notConfigured.push("TELEGRAM_BOT_TOKEN");
+  if (!guestEmailsOn) notConfigured.push("TRIP_REMINDER_GUEST_EMAILS=on (guest emails are off)");
+  if (!isSheetConfigured()) notConfigured.push("GOOGLE_SERVICE_ACCOUNT_EMAIL/GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY (team sheet is not read)");
+
+  const { bookingTrips, sheetTrips, sheetRowsChecked, sheetError } = await collectTrips(admin, dates);
 
   const due: DueReminder[] = [];
   for (const trip of [...bookingTrips, ...sheetTrips]) {

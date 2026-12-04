@@ -15,6 +15,7 @@ export type EmailTemplateKey =
   | "follow_up_first"
   | "follow_up_second"
   | "follow_up_final"
+  | "weather_update"
   | "cancelled_no_reply"
   | "holiday_confirmed"
   | "auth_confirmation"
@@ -119,6 +120,28 @@ ${FOLLOW_UP_SIGN_OFF}`,
     placeholders: FOLLOW_UP_PLACEHOLDERS,
     sample: FOLLOW_UP_SAMPLE,
     sampleBlocks: { trip_details: FOLLOW_UP_SAMPLE_TRIP },
+  },
+  {
+    key: "weather_update",
+    name: "Weather update (same day)",
+    description: "Sent automatically on the day of the trip when the sea forecast gets worse, or the Maldives Meteorological Service issues a yellow, orange or red alert.",
+    group: "Bookings",
+    defaultSubject: "Weather update for your transfer today — {{reference}}",
+    defaultBody: `Dear {{first_name}},
+
+{{weather_notice}}
+
+{{trip_details}}
+
+If you have any questions, or would like to change your transfer, please reply to this email or WhatsApp us on +960 779 4332.
+
+${FOLLOW_UP_SIGN_OFF}`,
+    placeholders: [...FOLLOW_UP_PLACEHOLDERS, { name: "weather_notice", description: "The coloured weather message, with the Met Service alert and the larger-boat offer", block: true }],
+    sample: FOLLOW_UP_SAMPLE,
+    sampleBlocks: {
+      trip_details: FOLLOW_UP_SAMPLE_TRIP,
+      weather_notice: `<div style="background:#fff4e5;border-left:4px solid #e08a00;padding:10px 14px"><p style="margin:0"><strong>Weather update for today:</strong> the sea has become rough (waves up to 1.2 m, wind up to 32 km/h). The Maldives Meteorological Service has issued a Yellow alert. The boat can be bumpy. A larger private 15-seater boat is available for USD 460 per boat, one way.</p></div>`,
+    },
   },
   {
     key: "cancelled_no_reply",

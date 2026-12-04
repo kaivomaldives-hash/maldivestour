@@ -6,6 +6,7 @@ import { runFollowUps } from "@/lib/bookings/follow-ups";
 import { runQuickConfirmChecks } from "@/lib/bookings/quick-confirm";
 import { runAutoThankYous } from "@/lib/bookings/thank-you-auto";
 import { runTripReminders } from "@/lib/reminders/trip-reminders";
+import { runWeatherWatch } from "@/lib/reminders/weather-watch";
 
 /**
  * Called every 5 minutes by the server's cron (deploy/scripts/trip-reminders.sh)
@@ -60,7 +61,8 @@ export async function POST(request: Request) {
     const quickConfirm = dryRun ? null : await runQuickConfirmChecks().catch((err: unknown) => ({ error: err instanceof Error ? err.message : String(err) }));
     const followUps = await runFollowUps({ dryRun }).catch((err: unknown) => ({ error: err instanceof Error ? err.message : String(err) }));
     const thankYou = await runAutoThankYous({ dryRun }).catch((err: unknown) => ({ error: err instanceof Error ? err.message : String(err) }));
-    return NextResponse.json({ ...report, quickConfirm, followUps, thankYou });
+    const weather = await runWeatherWatch({ dryRun }).catch((err: unknown) => ({ error: err instanceof Error ? err.message : String(err) }));
+    return NextResponse.json({ ...report, quickConfirm, followUps, thankYou, weather });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error("[reminders] run failed:", message);

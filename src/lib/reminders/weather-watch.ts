@@ -244,6 +244,73 @@ export async function runWeatherWatch(options: { now?: Date; dryRun?: boolean } 
   return report;
 }
 
+const AIRPORT = /airport|velana|hulhul/i;
+
+/**
+ * Departure check: 6 hours before any trip that ends at the airport, when the
+ * sea is rough (level 2) or worse, the team group gets one Telegram message to
+ * ask the guest for an earlier time (bad weather makes the crossing slower).
+ * Trips added later than 6 hours ahead are checked at the next run. Sent once
+ * per trip and weather level.
+ */
+export async function runDepartureWeather(options: { now?: Date; dryRun?: boolean } = {}): Promise<{ alerted: string[] }> {
+  const out = { alerted: [] as string[] };
+  if (process.env.WEATHER_WATCH !== "on") return out;
+  const now = options.now ?? new Date();
+  const chatId = process.env.TELEGRAM_TRANSFER_CHAT_ID;
+  const token = process.env.TELEGRAM_BOT_TOKEN;
+  if (!chatId || !token) return out;
+
+  const today = mvParts(now).date;
+  const d = new Date(`${today}T00:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + 1);
+  const tomorrow = d.toISOString().slice(0, 10);
+
+  const admin = createAdminClient();
+  const { bookingTrips, sheetTrips } = await collectTrips(admin, [today, tomorrow]);
+  const SIX_HOURS = 6 * 3600_000;
+  const departures = [...bookingTrips, ...sheetTrips].filter((t) => {
+    const start = tripStart(t);
+    if (!start || !AIRPORT.test(t.to)) return false;
+    return start.getTime() > now.getTime() && start.getTime() - now.getTime() <= SIX_HOURS;
+  });
+
+  for (const trip of departures) {
+    const weather = await weatherNow(trip.date);
+    if (weather.level < 2) continue;
+    const key = `depart:${trip.key}`;
+    const { data: last } = await admin.from("weather_notices").select("level").eq("trip_key", key).order("level", { ascending: false }).limit(1).maybeSingle<{ level: number }>();
+    if (last && last.level >= weather.level) continue;
+    if (options.dryRun) {
+      out.alerted.push(`${trip.reference ?? trip.key} (dry)`);
+      continue;
+    }
+    const { error: claim } = await admin.from("weather_notices").insert({ trip_key: key, level: weather.level } as unknown as never);
+    if (claim) continue;
+
+    const head = weather.level >= 3 ? "🔴 SEVERE WEATHER" : "🟠 ROUGH SEA";
+    const lines = [
+      `<b>${head} — departure at ${trip.time}</b>`,
+      `${trip.brand} ${shortDate(trip.date)} ${trip.time}: ${escapeHtml(trip.from)} → ${escapeHtml(trip.to)}`,
+      `Guest: ${escapeHtml(trip.guestName ?? "—")}${trip.guestCount ? ` · ${escapeHtml(trip.guestCount)}` : ""}`,
+      `Flight: ${escapeHtml(trip.flight ?? "—")}`,
+      `Contact: ${escapeHtml(trip.phone ?? trip.contact ?? "—")}${trip.email ? ` · ${escapeHtml(trip.email)}` : ""}`,
+      ``,
+      escapeHtml(conditionsText(weather)),
+      ``,
+      `The crossing will take longer than usual. Please ask the guest to leave earlier (about 30–60 min) so they reach the airport in time, and offer the private 15-seater boat.`,
+    ];
+    const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ chat_id: chatId, text: lines.join("\n"), parse_mode: "HTML", disable_web_page_preview: true }),
+    }).catch(() => null);
+    if (res?.ok) out.alerted.push(trip.reference ?? trip.key);
+    else await admin.from("weather_notices").delete().eq("trip_key", key).eq("level", weather.level);
+  }
+  return out;
+}
+
 /**
  * The day-before weather message for the team group: from 09:00 Maldives time
  * (with the day-before reminders), once per day, when there are trips

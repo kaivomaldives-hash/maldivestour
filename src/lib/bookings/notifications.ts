@@ -1,6 +1,7 @@
 import "server-only";
 
 import { activityHref, type ActivityCategory } from "@/lib/activities/types";
+import { airportTrip, boatPhotoHtml, signboardPhotoHtml } from "@/lib/bookings/email-photos";
 import { privateBoatOffer, privateBoatOfferHtml, type PrivateBoatOffer } from "@/lib/bookings/private-boat-offer";
 import { isAutoPaymentNote, transferPaymentText } from "@/lib/bookings/transfer-price";
 import { buttonHtml } from "@/lib/email-templates/render";
@@ -314,7 +315,9 @@ function transferConfirmationBlocks(input: BookingConfirmedEmailInput, offer: Pr
   const offerText = privateBoatOfferHtml(offer, escapeHtml);
   const boatNotice = `<p><strong>About your boat:</strong> your transfer is on our${size} speedboat. It is open to the sea and can be bumpy in rough weather.${offerText ? ` ${offerText}` : ""}</p>`;
 
-  return { trip_details: `${outboundSection}\n${returnSection}\n${boatNotice}`, payment };
+  const photos = `${boatPhotoHtml(input.outboundBoat?.boatName)}${airportTrip(input.originTitle) ? signboardPhotoHtml() : ""}`;
+
+  return { trip_details: `${outboundSection}\n${returnSection}\n${boatNotice}${photos}`, payment };
 }
 
 function routeTitleOf(input: BookingConfirmedEmailInput): string {

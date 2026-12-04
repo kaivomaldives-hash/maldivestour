@@ -1,5 +1,6 @@
 import "server-only";
 
+import { airportTrip, boatPhotoHtml, signboardPhotoHtml } from "@/lib/bookings/email-photos";
 import { privateBoatOffer, privateBoatOfferHtml } from "@/lib/bookings/private-boat-offer";
 import { transferPaymentText } from "@/lib/bookings/transfer-price";
 import { renderEmail } from "@/lib/email-templates/repository";
@@ -521,7 +522,7 @@ export async function guestEmail(trip: Trip): Promise<{ subject: string; html: s
       route: `${trip.from} to ${trip.to}`,
     },
     {
-      trip_details: tripDetails + seaBlock,
+      trip_details: tripDetails + seaBlock + boatPhotoHtml(trip.boat) + (airportTrip(trip.from) ? signboardPhotoHtml() : ""),
       payment: trip.paymentText ? `<p><strong>${escapeHtml(trip.paymentText)}</strong></p>` : "",
     },
   );
